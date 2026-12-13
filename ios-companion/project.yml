@@ -1,0 +1,41 @@
+name: LudoAILive
+options:
+  bundleIdPrefix: com.ludoailive
+  deploymentTarget:
+    iOS: "16.0"
+
+targets:
+  LudoAILive:
+    type: application
+    platform: iOS
+    sources:
+      - path: LudoAILive
+      - path: Shared
+    info:
+      path: LudoAILive/Info.plist
+    entitlements:
+      path: LudoAILive/LudoAILive.entitlements
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ludoailive.app
+        SWIFT_VERSION: "5.9"
+        TARGETED_DEVICE_FAMILY: "1,2"
+    dependencies:
+      - target: LudoBroadcastExtension
+
+  LudoBroadcastExtension:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: LudoBroadcastExtension
+      - path: Shared
+    info:
+      path: LudoBroadcastExtension/Info.plist
+    entitlements:
+      path: LudoBroadcastExtension/LudoBroadcastExtension.entitlements
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ludoailive.app.broadcast
+        SWIFT_VERSION: "5.9"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SKIP_INSTALL: YES

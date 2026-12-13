@@ -1,0 +1,113 @@
+name: Build LUDO AI LIVE Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'android-companion/**'
+      - '.github/workflows/build-android.yml'
+  workflow_dispatch:
+    inputs:
+      server_url:
+        description: 'Optional LUDO AI LIVE server URL baked into DEFAULT_SERVER_URL'
+        required: false
+        default: 'https://ais-dev-kptnhljbumx44mu4uiboeh-469673034188.us-east1.run.app'
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android-companion
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Accept Android SDK Licenses
+        run: yes | sdkmanager --licenses >/dev/null 2>&1 || true
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Run Unit Tests
+        env:
+          LUDO_SERVER_URL: ${{ github.event.inputs.server_url || vars.LUDO_SERVER_URL }}
+        run: |
+          GRADLE_ARGS=""
+          if [ -n "$LUDO_SERVER_URL" ]; then
+            GRADLE_ARGS="-PLUDO_SERVER_URL=$LUDO_SERVER_URL"
+          fi
+          gradle testDebugUnitTest --no-daemon --stacktrace $GRADLE_ARGS
+
+      - name: Run Android Lint
+        env:
+          LUDO_SERVER_URL: ${{ github.event.inputs.server_url || vars.LUDO_SERVER_URL }}
+        run: |
+          GRADLE_ARGS=""
+          if [ -n "$LUDO_SERVER_URL" ]; then
+            GRADLE_ARGS="-PLUDO_SERVER_URL=$LUDO_SERVER_URL"
+          fi
+          gradle lintDebug --no-daemon $GRADLE_ARGS
+
+      - name: Build Debug APK
+        env:
+          LUDO_SERVER_URL: ${{ github.event.inputs.server_url || vars.LUDO_SERVER_URL }}
+        run: |
+          GRADLE_ARGS=""
+          if [ -n "$LUDO_SERVER_URL" ]; then
+            GRADLE_ARGS="-PLUDO_SERVER_URL=$LUDO_SERVER_URL"
+          fi
+          gradle assembleDebug --no-daemon --stacktrace $GRADLE_ARGS
+
+      - name: Verify Debug APK Artifact
+        run: |
+          APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
+          test -f "$APK_PATH"
+          APK_SIZE=$(stat -c%s "$APK_PATH")
+          test "$APK_SIZE" -gt 100000
+          echo "### LUDO AI LIVE Android Build Succeeded" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Debug APK: \`$APK_PATH\` ($APK_SIZE bytes)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build Signed Release APK (when keystore secrets configured)
+        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          LUDO_SERVER_URL: ${{ github.event.inputs.server_url || vars.LUDO_SERVER_URL }}
+        run: |
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > app/release-keystore.jks
+          GRADLE_ARGS=""
+          if [ -n "$LUDO_SERVER_URL" ]; then
+            GRADLE_ARGS="-PLUDO_SERVER_URL=$LUDO_SERVER_URL"
+          fi
+          gradle assembleRelease --no-daemon $GRADLE_ARGS \
+            -Pandroid.injected.signing.store.file="$PWD/app/release-keystore.jks" \
+            -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+
+      - name: Report Build Failure Summary
+        if: failure()
+        run: |
+          echo "### LUDO AI LIVE Android Build Failed" >> "$GITHUB_STEP_SUMMARY"
+          echo "Inspect the Gradle test, lint, or assembleDebug step logs above for compilation details." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ludo-ai-live-android-apk
+          path: |
+            android-companion/app/build/outputs/apk/debug/*.apk
+            android-companion/app/build/outputs/apk/release/*.apk

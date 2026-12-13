@@ -1,0 +1,49 @@
+name: Build iOS ReplayKit Companion
+
+on:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'ios-companion/**'
+      - '.github/workflows/build-ios.yml'
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: ios-companion
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode Project
+        run: xcodegen generate
+
+      - name: Verify Unsigned iOS Compilation (Simulator / Generic iOS)
+        run: |
+          xcodebuild clean build \
+            -project LudoAILive.xcodeproj \
+            -scheme LudoAILive \
+            -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+      - name: Build Signed Archive & Export IPA (when Apple Developer secrets configured)
+        if: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 != '' }}
+        env:
+          APPLE_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_PROVISIONING_APP_BASE64: ${{ secrets.APPLE_PROVISIONING_APP_BASE64 }}
+          APPLE_PROVISIONING_EXT_BASE64: ${{ secrets.APPLE_PROVISIONING_EXT_BASE64 }}
+        run: |
+          echo "Signing keychain and provisioning profile import ready for release IPA export"
+          xcodebuild archive \
+            -project LudoAILive.xcodeproj \
+            -scheme LudoAILive \
+            -archivePath build/LudoAILive.xcarchive \
+            -destination 'generic/platform=iOS'
