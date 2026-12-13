@@ -127,11 +127,13 @@ export function SessionHistoryView() {
                     <tr key={s.id} className="hover:bg-white/[0.03] transition-colors">
                       <td className="py-3 pr-4 font-mono text-slate-300">{s.id.slice(0, 12)}</td>
                       <td className="py-3 px-4 text-slate-200">
-                        {s.platform === 'browser'
-                          ? 'Browser'
-                          : s.platform === 'ios'
-                            ? 'iPhone (iOS)'
-                            : 'Android'}
+                        {s.platform === 'camera'
+                          ? 'Live Camera'
+                          : s.platform === 'browser'
+                            ? 'Browser'
+                            : s.platform === 'ios'
+                              ? 'iPhone (iOS)'
+                              : 'Android'}
                       </td>
                       <td className="py-3 px-4">
                         <span className={isClosed ? 'text-slate-400' : 'text-emerald-400 font-medium'}>

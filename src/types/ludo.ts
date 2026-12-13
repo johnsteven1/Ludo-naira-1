@@ -19,7 +19,7 @@ export type GameSessionState =
 
 export type NetworkQuality = 'excellent' | 'good' | 'fair' | 'poor' | 'unknown';
 export type MobilePlatform = 'android' | 'ios';
-export type CaptureSourcePlatform = 'android' | 'ios' | 'browser';
+export type CaptureSourcePlatform = 'android' | 'ios' | 'browser' | 'camera';
 export type LudoColor = 'red' | 'green' | 'yellow' | 'blue';
 
 export interface AnalyzedToken {
@@ -69,6 +69,7 @@ export interface ScoredMove {
   toProgress: number;
   score: number;
   actionSummary: string;
+  destinationSummary?: string;
   shortExplanation: string;
   voiceInstruction: string;
   reasons: string[];

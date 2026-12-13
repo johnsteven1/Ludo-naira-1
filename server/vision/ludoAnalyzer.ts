@@ -21,28 +21,33 @@ function getGeminiClient(): GoogleGenAI {
   return cachedClient;
 }
 
-const ANALYSIS_PROMPT = `You are a high-precision Ludo Naira computer-vision board analyzer.
-Inspect the provided mobile screen frame carefully and honestly.
+const BASE_ANALYSIS_PROMPT = `You are a high-precision Ludo Naira computer-vision board analyzer.
+Inspect the provided image carefully and honestly.
 
 Rules:
-1. Set "isLudoNairaScreen" to true ONLY if the Ludo Naira mobile game (lobby, match, or result screen) is genuinely visible in the image. Otherwise set it to false and gamePhase to "NOT_LUDO".
-2. Set "boardRecognized" to true ONLY when a 4-quadrant Ludo game board with tracks/tokens is clearly visible.
-3. Identify player colors ("red", "green", "yellow", "blue"), whose turn it currently is ("activePlayer"), whether it is the local user's turn ("isUserTurn" — usually the bottom-left / highlighted active player with an interactive dice glow or "Your turn" cue), and the visible dice roll ("diceValue" 1-6 when settled, 0 if rolling/hidden).
-4. For every visible token on the board, report:
+1. Set "isLudoNairaScreen" to true ONLY if the Ludo Naira mobile game (lobby, match, or result screen) is genuinely visible in the image (either directly or displayed on another phone/tablet/screen photographed by a camera). Otherwise set it to false and gamePhase to "NOT_LUDO".
+2. Set "boardRecognized" to true ONLY when a 4-quadrant Ludo game board with tracks, home columns, safe star squares, and tokens is clearly visible.
+3. Identify all 4 player colors ("red", "green", "yellow", "blue"), whose turn it currently is ("activePlayer"), whether it is the local player's turn ("isUserTurn" — look for the highlighted active player card, glowing dice, or "Your turn" cue), and the visible dice roll ("diceValue" 1-6 when settled and clearly legible, 0 if rolling, hidden, or blurred).
+4. For every visible token on the board (both player and opponent tokens), report:
    - "id": e.g., R1, R2, G1, B1, Y1
    - "color": red | green | yellow | blue
    - "zone": yard | track | home_stretch | finished
-   - "progress": integer (-1 for yard, 0..50 along that color's shared outer track starting at 0 on their own start square, 51..55 in home stretch, 56 if finished)
+   - "progress": integer (-1 for yard, 0..50 along that color's shared outer track starting at 0 on their own start square, 51..55 in home stretch/home column, 56 if finished)
    - "globalTrackIndex": integer 0..51 on the shared outer ring (using Red start = 0, Green start = 13, Yellow start = 26, Blue start = 39), or -1 if not on main outer ring
-   - "onSafeSquare": true if on a starred/starting safe square or home stretch
-   - "xPercent" and "yPercent": horizontal and vertical percentage position (0-100) of the token inside this screenshot so the dashboard can draw a blue highlight box over it.
-5. Never invent tokens or dice numbers that cannot be read clearly; lower "boardConfidence" (< 0.55) and explain in "uncertaintyReason".`;
+   - "onSafeSquare": true if on a starred/starting safe square (global indices 0, 8, 13, 21, 26, 34, 39, 47) or inside a home column/stretch
+   - "xPercent" and "yPercent": horizontal and vertical percentage position (0-100) of the token inside THIS image frame so the dashboard can draw a highlight ring directly over it.
+5. NEVER invent dice results, token positions, or turns that cannot be read clearly. If glare, blur, cropping, or angle obscures the dice or tokens, lower "boardConfidence" (< 0.55), set "diceVisible" to false if uncertain, and explain clearly in "uncertaintyReason" (e.g., "Reduce screen glare or hold camera steadier over the full board").`;
 
 export async function analyzeLudoScreenFrame(
-  jpegBuffer: Buffer
+  jpegBuffer: Buffer,
+  options?: { captureMode?: 'camera' | 'screen' }
 ): Promise<BoardAnalysisResult> {
   const ai = getGeminiClient();
   const base64Jpeg = jpegBuffer.toString('base64');
+  const cameraGuidance =
+    options?.captureMode === 'camera'
+      ? `\n\nCapture source context: This image is from a live mobile rear camera pointed at another screen displaying Ludo Naira. Account for slight perspective tilt, surrounding screen bezels, and lighting variations, and map xPercent/yPercent accurately to the full camera frame.`
+      : '';
 
   const response = await ai.models.generateContent({
     model: 'gemini-4-hydrogen',
@@ -55,7 +60,7 @@ export async function analyzeLudoScreenFrame(
           },
         },
         {
-          text: ANALYSIS_PROMPT,
+          text: `${BASE_ANALYSIS_PROMPT}${cameraGuidance}`,
         },
       ],
     },

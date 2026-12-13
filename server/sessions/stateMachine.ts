@@ -22,7 +22,7 @@ export const GAME_SESSION_STATES = [
 ] as const;
 
 export type GameSessionState = (typeof GAME_SESSION_STATES)[number];
-export type CaptureSourcePlatform = 'android' | 'ios' | 'browser';
+export type CaptureSourcePlatform = 'android' | 'ios' | 'browser' | 'camera';
 
 export interface GameSessionRecord {
   id: string;

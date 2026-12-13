@@ -30,7 +30,7 @@ import {
 
 export type NetworkQuality = 'excellent' | 'good' | 'fair' | 'poor' | 'unknown';
 export type MobilePlatform = 'android' | 'ios';
-export type CaptureSourcePlatform = 'android' | 'ios' | 'browser';
+export type CaptureSourcePlatform = 'android' | 'ios' | 'browser' | 'camera';
 
 export interface LiveAiAnalysisPayload {
   frameSeq: number;
@@ -100,6 +100,7 @@ interface ManagedClient {
   networkQuality: NetworkQuality;
   latencyMs: number | null;
   captureRequested: boolean;
+  captureMode: 'camera' | 'screen';
   hasVerifiedFrames: boolean;
   screenSharingActive: boolean;
   screenWidth: number | null;
@@ -117,6 +118,8 @@ interface IncomingWsMessage {
   clientType?: ClientType;
   platform?: MobilePlatform;
   source?: string;
+  captureMode?: 'camera' | 'screen';
+  cvBoardVisible?: boolean;
   deviceName?: string;
   deviceModel?: string;
   androidVersion?: string;
@@ -264,7 +267,9 @@ export class ConnectionManager {
           ? 'ios'
           : captureClient.clientType === 'android'
             ? 'android'
-            : 'browser';
+            : captureClient.captureMode === 'camera'
+              ? 'camera'
+              : 'browser';
     }
 
     let sessionState: GameSessionState = 'DISCONNECTED';
@@ -650,6 +655,7 @@ export class ConnectionManager {
       networkQuality: 'unknown',
       latencyMs: null,
       captureRequested: false,
+      captureMode: 'screen',
       hasVerifiedFrames: false,
       screenSharingActive: false,
       screenWidth: meta.screenWidth ?? null,
@@ -795,6 +801,10 @@ export class ConnectionManager {
 
       case 'screen:sharing_started': {
         client.captureRequested = true;
+        if (!isMobile) {
+          client.captureMode =
+            msg.captureMode === 'camera' || msg.source === 'camera' ? 'camera' : 'screen';
+        }
         // Keep screenSharingActive false until a real JPEG frame is actually verified
         client.screenSharingActive = client.hasVerifiedFrames;
         if (typeof msg.screenWidth === 'number') client.screenWidth = msg.screenWidth;
@@ -808,8 +818,15 @@ export class ConnectionManager {
             ? 'ios'
             : client.clientType === 'android'
               ? 'android'
-              : 'browser';
-        const sourceLabel = sourcePlatform === 'browser' ? 'BROWSER' : sourcePlatform.toUpperCase();
+              : client.captureMode === 'camera'
+                ? 'camera'
+                : 'browser';
+        const sourceLabel =
+          sourcePlatform === 'camera'
+            ? 'CAMERA'
+            : sourcePlatform === 'browser'
+              ? 'BROWSER'
+              : sourcePlatform.toUpperCase();
         let active = getActiveGameSession(this.db, client.user.id);
         if (!active) {
           active = createGameSession(
@@ -826,7 +843,7 @@ export class ConnectionManager {
               active.id,
               client.user.id,
               'WAITING_FOR_SCREEN_SHARE',
-              `Awaiting first live screen frame from ${sourceLabel}`
+              `Awaiting first live frame from ${sourceLabel}`
             ) ?? active;
         }
 
@@ -835,7 +852,7 @@ export class ConnectionManager {
           sessionId: active.id,
           severity: 'info',
           component: isMobile ? platform : 'ws',
-          message: `${sourceLabel} requested screen share start; awaiting first verified frame`,
+          message: `${sourceLabel} requested live capture start; awaiting first verified frame`,
         });
 
         this.broadcastStatusToUser(client.user.id);
@@ -892,12 +909,17 @@ export class ConnectionManager {
               ? msg.timestamp
               : now;
 
+        if (!isMobile && (msg.captureMode === 'camera' || msg.source === 'camera')) {
+          client.captureMode = 'camera';
+        }
+
         this.processJpegFrame(client, {
           seq,
           capturedAt,
           jpegBuffer,
           width: msg.width,
           height: msg.height,
+          cvBoardVisible: msg.cvBoardVisible,
         });
         break;
       }
@@ -921,12 +943,17 @@ export class ConnectionManager {
       jpegBuffer: Buffer;
       width?: number;
       height?: number;
+      cvBoardVisible?: boolean;
     }
   ): void {
     const now = Date.now();
     const isMobile = client.clientType === 'android' || client.clientType === 'ios';
     const platform: MobilePlatform = client.clientType === 'ios' ? 'ios' : 'android';
-    const sourcePlatform: CaptureSourcePlatform = isMobile ? platform : 'browser';
+    const sourcePlatform: CaptureSourcePlatform = isMobile
+      ? platform
+      : client.captureMode === 'camera'
+        ? 'camera'
+        : 'browser';
     let active = getActiveGameSession(this.db, client.user.id);
     if (!active) {
       active = createGameSession(
@@ -1064,8 +1091,13 @@ export class ConnectionManager {
         );
       }
 
-      if (result.accepted) {
-        this.maybeScheduleAiAnalysis(client.user.id, active.id, result.snapshot);
+      if (result.accepted && input.cvBoardVisible !== false) {
+        this.maybeScheduleAiAnalysis(
+          client.user.id,
+          active.id,
+          result.snapshot,
+          client.captureMode
+        );
       }
     } catch (err) {
       this.db
@@ -1097,7 +1129,8 @@ export class ConnectionManager {
   private maybeScheduleAiAnalysis(
     userId: string,
     sessionId: string,
-    snapshot: StoredFrameSnapshot
+    snapshot: StoredFrameSnapshot,
+    captureMode: 'camera' | 'screen' = 'screen'
   ): void {
     if (this.analysisInFlight.get(userId)) return;
     if (this.lastAnalyzedSha.get(userId) === snapshot.sha256) return;
@@ -1109,7 +1142,7 @@ export class ConnectionManager {
     this.lastAnalyzedSha.set(userId, snapshot.sha256);
     this.broadcastStatusToUser(userId);
 
-    void this.runAiAnalysis(userId, sessionId, snapshot).finally(() => {
+    void this.runAiAnalysis(userId, sessionId, snapshot, captureMode).finally(() => {
       this.analysisInFlight.set(userId, false);
       this.broadcastStatusToUser(userId);
     });
@@ -1118,10 +1151,11 @@ export class ConnectionManager {
   private async runAiAnalysis(
     userId: string,
     sessionId: string,
-    snapshot: StoredFrameSnapshot
+    snapshot: StoredFrameSnapshot,
+    captureMode: 'camera' | 'screen' = 'screen'
   ): Promise<void> {
     try {
-      const board = await analyzeLudoScreenFrame(snapshot.jpegBuffer);
+      const board = await analyzeLudoScreenFrame(snapshot.jpegBuffer, { captureMode });
       const strategy = evaluateBestLudoMove(board);
       const now = Date.now();
 

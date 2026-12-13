@@ -389,6 +389,8 @@ describe('LUDO AI LIVE — Frame-Verified Streaming, Mobile Commands & Strategy 
     assert.equal(evalResult.hasRecommendation, true);
     assert.equal(evalResult.recommendedMove?.tokenId, 'R1');
     assert.ok(evalResult.recommendedMove?.actionSummary.includes('capture Green'));
+    assert.ok(evalResult.recommendedMove?.destinationSummary.includes('captures Green'));
+    assert.ok(evalResult.recommendedMove?.voiceInstruction.includes('Move your red token R1 forward four spaces'));
     assert.equal(evalResult.recommendedMove?.highlightPercent.x, 28.5);
 
     const uncertainScenario: BoardAnalysisResult = {
@@ -649,10 +651,12 @@ describe('LUDO AI LIVE — Frame-Verified Streaming, Mobile Commands & Strategy 
     webviewWs.close();
   });
 
-  it('sets Permissions-Policy display-capture=* header and completes iOS ReplayKit auth + frame + stop lifecycle', async () => {
+  it('sets Permissions-Policy display-capture=*, camera=* header and completes iOS ReplayKit auth + frame + stop lifecycle', async () => {
     const healthRes = await fetch(`${baseUrl}/api/health`);
     assert.equal(healthRes.status, 200);
-    assert.equal(healthRes.headers.get('permissions-policy'), 'display-capture=*');
+    const policyHeader = healthRes.headers.get('permissions-policy') ?? '';
+    assert.ok(policyHeader.includes('display-capture=*'));
+    assert.ok(policyHeader.includes('camera=*'));
 
     const regRes = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
@@ -755,6 +759,108 @@ describe('LUDO AI LIVE — Frame-Verified Streaming, Mobile Commands & Strategy 
     assert.equal(stopped.capturePending, false);
 
     iosExtWs.close();
+  });
+
+  it('supports live browser camera mode transmission, CV visibility gating, and clean camera stop', async () => {
+    const regRes = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'cameraplayer@ludoai.test',
+        displayName: 'Camera Player',
+        password: 'StrongPassword123!',
+        clientType: 'dashboard',
+      }),
+    });
+    assert.equal(regRes.status, 201);
+    const { token } = (await regRes.json()) as { token: string };
+
+    const cameraMessages: Array<{ type: string; payload?: Record<string, unknown>; [key: string]: unknown }> = [];
+    const cameraWs = new WebSocket(wsUrl);
+
+    await new Promise<void>((resolve, reject) => {
+      cameraWs.on('open', () => {
+        cameraWs.send(JSON.stringify({ type: 'auth', token }));
+      });
+      cameraWs.on('message', (data) => {
+        const msg = JSON.parse(data.toString()) as { type: string; payload?: Record<string, unknown> };
+        cameraMessages.push(msg);
+        if (msg.type === 'auth:ok') resolve();
+      });
+      cameraWs.on('error', reject);
+    });
+
+    cameraWs.send(
+      JSON.stringify({
+        type: 'screen:sharing_started',
+        captureMode: 'camera',
+        source: 'camera',
+        deviceName: 'Rear Camera (environment)',
+        screenWidth: 1280,
+        screenHeight: 720,
+      })
+    );
+    await new Promise((r) => setTimeout(r, 60));
+
+    const pendingRes = await fetch(`${baseUrl}/api/status`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const pendingStatus = (await pendingRes.json()) as {
+      capturePlatform: string | null;
+      capturePending: boolean;
+      screenSharingActive: boolean;
+    };
+    assert.equal(pendingStatus.capturePlatform, 'camera');
+    assert.equal(pendingStatus.capturePending, true);
+    assert.equal(pendingStatus.screenSharingActive, false);
+
+    // Send a valid camera JPEG frame with cvBoardVisible: false (skips Gemini call, still verifies live camera stream)
+    const camJpeg1 = buildMinimalJpeg(960, 540, 0x3a);
+    cameraWs.send(
+      JSON.stringify({
+        type: 'screen:frame',
+        captureMode: 'camera',
+        source: 'camera',
+        cvBoardVisible: false,
+        seq: 1,
+        capturedAt: Date.now(),
+        width: 960,
+        height: 540,
+        dataBase64: `data:image/jpeg;base64,${camJpeg1.toString('base64')}`,
+      })
+    );
+    await new Promise((r) => setTimeout(r, 70));
+
+    const activeRes = await fetch(`${baseUrl}/api/status`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const activeStatus = (await activeRes.json()) as {
+      capturePlatform: string | null;
+      screenSharingActive: boolean;
+      aiAnalyzing: boolean;
+      activeSession: { platform?: string } | null;
+    };
+    assert.equal(activeStatus.capturePlatform, 'camera');
+    assert.equal(activeStatus.screenSharingActive, true);
+    assert.equal(activeStatus.aiAnalyzing, false);
+    assert.equal(activeStatus.activeSession?.platform, 'camera');
+    assert.ok(cameraMessages.some((m) => m.type === 'frame:ack' && m.accepted === true));
+
+    // Stop camera -> clears buffered frames and ends camera session
+    cameraWs.send(JSON.stringify({ type: 'screen:sharing_stopped' }));
+    await new Promise((r) => setTimeout(r, 60));
+
+    const stoppedRes = await fetch(`${baseUrl}/api/status`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const stoppedStatus = (await stoppedRes.json()) as {
+      screenSharingActive: boolean;
+      sessionState: string;
+    };
+    assert.equal(stoppedStatus.screenSharingActive, false);
+    assert.equal(stoppedStatus.sessionState, 'DISCONNECTED');
+
+    cameraWs.close();
   });
 });
 

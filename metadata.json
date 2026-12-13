@@ -1,6 +1,6 @@
 {
   "name": "LUDO AI LIVE",
   "description": "Real-time Ludo intelligence assistant with authenticated Android screen streaming, WebSocket session orchestration, and a dark monitoring dashboard.",
-  "requestFramePermissions": [],
+  "requestFramePermissions": ["camera"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

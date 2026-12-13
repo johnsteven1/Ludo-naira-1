@@ -13,7 +13,7 @@ export interface StoredFrameSnapshot {
   userId: string;
   sessionId: string;
   deviceId: string;
-  platform: 'android' | 'ios' | 'browser';
+  platform: 'android' | 'ios' | 'browser' | 'camera';
   seq: number;
   capturedAt: number;
   receivedAt: number;
@@ -114,7 +114,7 @@ export class IsolatedFrameBuffer {
     userId: string;
     sessionId: string;
     deviceId: string;
-    platform: 'android' | 'ios' | 'browser';
+    platform: 'android' | 'ios' | 'browser' | 'camera';
     seq: number;
     capturedAt: number;
     jpegBuffer: Buffer;

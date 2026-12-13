@@ -32,7 +32,7 @@ export async function createAppServer(options?: { dbPath?: string; attachVite?: 
   const app = express();
   app.set('trust proxy', 1);
   app.use((_req, res, next) => {
-    res.setHeader('Permissions-Policy', 'display-capture=*');
+    res.setHeader('Permissions-Policy', 'display-capture=*, camera=*');
     next();
   });
   app.use(express.json({ limit: '1mb' }));

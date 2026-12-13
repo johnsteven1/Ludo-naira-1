@@ -58,6 +58,7 @@ export interface ScoredMove {
   toProgress: number;
   score: number;
   actionSummary: string;
+  destinationSummary: string;
   shortExplanation: string;
   voiceInstruction: string;
   reasons: string[];
@@ -297,6 +298,19 @@ export function evaluateBestLudoMove(analysis: BoardAnalysisResult): StrategyEva
       reasons.push('Pairs with friendly token');
     }
 
+    const destinationSummary =
+      token.zone === 'yard'
+        ? `${capitalize(userColor)} safe start square`
+        : toZone === 'finished'
+          ? 'Center Home finish'
+          : toZone === 'home_stretch'
+            ? `${capitalize(userColor)} home column (step ${nextProgress - 50} of 5)`
+            : capturesOpponent
+              ? `Track square ${destGlobal + 1} (captures ${capitalize(capturesOpponent.color)})`
+              : destIsSafe
+                ? `Track square ${destGlobal + 1} (safe star square)`
+                : `Track square ${destGlobal + 1}`;
+
     const actionSummary =
       token.zone === 'yard'
         ? `Bring ${token.id} out of yard`
@@ -308,14 +322,16 @@ export function evaluateBestLudoMove(analysis: BoardAnalysisResult): StrategyEva
 
     const primaryReason = reasons[0] ?? 'Advances board position cleanly';
     const shortExplanation = `${actionSummary} (${primaryReason}).`;
+    const spaceWord = numberWord(dice);
+    const spaceUnit = dice === 1 ? 'space' : 'spaces';
     const voiceInstruction =
       token.zone === 'yard'
-        ? `Roll ${dice}. Bring token ${token.id} out of your yard.`
+        ? `Bring your ${userColor} token ${token.id} out of your yard onto the start square.`
         : capturesOpponent
-          ? `Roll ${dice}. Move ${token.id} to capture ${capturesOpponent.color}.`
+          ? `Move your ${userColor} token ${token.id} forward ${spaceWord} ${spaceUnit} to capture ${capturesOpponent.color}.`
           : toZone === 'finished'
-            ? `Roll ${dice}. Move ${token.id} into Home.`
-            : `Roll ${dice}. Move token ${token.id} ${dice} spaces. ${primaryReason}.`;
+            ? `Move your ${userColor} token ${token.id} forward ${spaceWord} ${spaceUnit} into Home.`
+            : `Move your ${userColor} token ${token.id} forward ${spaceWord} ${spaceUnit}.`;
 
     legalMoves.push({
       tokenId: token.id,
@@ -326,6 +342,7 @@ export function evaluateBestLudoMove(analysis: BoardAnalysisResult): StrategyEva
       toProgress: nextProgress,
       score,
       actionSummary,
+      destinationSummary,
       shortExplanation,
       voiceInstruction,
       reasons,
@@ -365,4 +382,16 @@ function clampPercent(val: number): number {
 
 function capitalize(str: string): string {
   return str.charAt(0).toUpperCase() + str.slice(1);
+}
+
+function numberWord(n: number): string {
+  const words: Record<number, string> = {
+    1: 'one',
+    2: 'two',
+    3: 'three',
+    4: 'four',
+    5: 'five',
+    6: 'six',
+  };
+  return words[n] ?? String(n);
 }

@@ -13,6 +13,7 @@ import type {
   LiveAiAnalysisPayload,
   RuntimeStatusPayload,
   UserProfile,
+  UserSettings,
 } from './types/ludo';
 
 type NavTab = 'monitor' | 'history' | 'settings' | 'admin';
@@ -49,6 +50,7 @@ export default function App() {
   const [latestFrame, setLatestFrame] = useState<FramePreviewPayload | null>(null);
   const [latestAnalysis, setLatestAnalysis] = useState<LiveAiAnalysisPayload | null>(null);
   const [voiceEnabled, setVoiceEnabled] = useState(true);
+  const [userSettings, setUserSettings] = useState<UserSettings | null>(null);
   const ackHandlerRef = useRef<((fps?: number, quality?: number) => void) | null>(null);
   const { syncAuthSession, clearAuthSession, syncVoiceEnabled } = useNativeAndroidBridge();
 
@@ -110,6 +112,7 @@ export default function App() {
     apiClient
       .getSettings()
       .then((res) => {
+        setUserSettings(res.settings);
         setVoiceEnabled(res.settings.voiceEnabled);
         syncVoiceEnabled(res.settings.voiceEnabled);
       })
@@ -283,6 +286,7 @@ export default function App() {
             socketState={socketState}
             hasConnectedOnce={hasConnectedOnce}
             voiceEnabled={voiceEnabled}
+            userSettings={userSettings}
             onToggleVoice={handleToggleVoice}
             sendJson={sendJson}
             onRegisterAckHandler={registerAckHandler}
